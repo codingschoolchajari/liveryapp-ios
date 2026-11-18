@@ -43,7 +43,7 @@ class CarritoViewModel: ObservableObject {
     @Published var comprobanteSeleccionado: Comprobante? = nil
     @Published var cargandoComprobante: Bool = false
     @Published var pedidoConfirmado: Bool = false
-    @Published var pagoTransferencia: Bool = true
+    @Published var modalidadPagoSeleccionada: String = "TRANSFERENCIA"
     @Published var tieneEnvioGratisPremio: Bool = false
     @Published var tipoEnvioGratisParaCliente: String? = nil
     @Published var modalidadesPagoDisponibles: [String] = ["TRANSFERENCIA", "EFECTIVO"]
@@ -161,7 +161,7 @@ class CarritoViewModel: ObservableObject {
         envio = 0.0
         tiempoRecorridoEstimado = 0
         comprobanteSeleccionado = nil
-        pagoTransferencia = true
+        modalidadPagoSeleccionada = "TRANSFERENCIA"
         tipoEntregaSeleccionada = .retiroEnComercio
         estadoValidacionUbicacion = .idle
         coordenadasEfectivo = nil
@@ -533,7 +533,7 @@ class CarritoViewModel: ObservableObject {
         itemsPromociones = []
         comercio = nil
         comprobanteSeleccionado = nil
-        pagoTransferencia = true
+        modalidadPagoSeleccionada = "TRANSFERENCIA"
         tieneEnvioGratisPremio = false
         tipoEnvioGratisParaCliente = nil
         resetEfectivo()
@@ -591,13 +591,8 @@ class CarritoViewModel: ObservableObject {
         }
     }
 
-    func onPagoTransferenciaChange(_ esTransferencia: Bool) {
-        pagoTransferencia = esTransferencia
-        if !esTransferencia {
-            limpiarComprobante()
-        } else {
-            resetEfectivo()
-        }
+    func seleccionarModalidad(_ modalidad: String) {
+        modalidadPagoSeleccionada = modalidad
     }
 
     // MARK: Efectivo – validación por ubicación
@@ -732,8 +727,8 @@ class CarritoViewModel: ObservableObject {
         perfilUsuarioStatePago = nil
     }
 
-    func calcularMontoDescuentoEfectivo() -> Double {
-        guard !pagoTransferencia else { return 0.0 }
+    func calcularMontoDescuentoEfectivo(aplicarEfectivo: Bool) -> Double {
+        guard aplicarEfectivo else { return 0.0 }
         guard let comercioActual = comercio else { return 0.0 }
 
         let descuentoEfectivo = (comercioActual.descuentos ?? []).first {
@@ -746,13 +741,13 @@ class CarritoViewModel: ObservableObject {
         return precioTotal * (descuentoEfectivo.porcentaje / 100.0)
     }
 
-    func calcularTotalDescuentosSeleccionPago() -> Double {
-        -calcularMontoDescuentoEfectivo()
+    func calcularTotalDescuentosSeleccionPago(aplicarEfectivo: Bool) -> Double {
+        -calcularMontoDescuentoEfectivo(aplicarEfectivo: aplicarEfectivo)
     }
 
     func construirDescuentosPedido() -> [DescuentoPedido] {
         guard let comercioActual = comercio else { return [] }
-        guard !pagoTransferencia else { return [] }
+        guard modalidadPagoSeleccionada == "EFECTIVO" else { return [] }
 
         let descuentoEfectivo = (comercioActual.descuentos ?? []).first {
             $0.palabraClave.caseInsensitiveCompare("efectivo") == .orderedSame
@@ -760,7 +755,7 @@ class CarritoViewModel: ObservableObject {
 
         guard let descuentoEfectivo else { return [] }
 
-        let montoDescuento = calcularMontoDescuentoEfectivo()
+        let montoDescuento = calcularMontoDescuentoEfectivo(aplicarEfectivo: true)
         guard montoDescuento > 0 else { return [] }
 
         return [
@@ -772,7 +767,7 @@ class CarritoViewModel: ObservableObject {
     }
 
     private func construirModalidadPago() -> ModalidadPago {
-        if !pagoTransferencia {
+        if modalidadPagoSeleccionada == "EFECTIVO" {
             let point = coordenadasEfectivo.map {
                 Point(coordinates: [$0.latitude, $0.longitude])
             }

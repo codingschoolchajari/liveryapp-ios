@@ -835,7 +835,7 @@ struct BottomSheetPagoCarrito: View {
     var mostrarBotonCerrar: Bool = true
     var contentHorizontalPadding: CGFloat = 16
 
-    @State private var tabSeleccionado: Int = 0
+    @State private var modalidadSeleccionada: String = "TRANSFERENCIA"
     // Fuerza la re-inicialización de SeccionDesplegable("Comprobante") cuando llega
     // un comprobante compartido desde otra app, garantizando que quede expandido.
     @State private var seccionComprobanteRefreshID: UUID = UUID()
@@ -848,19 +848,13 @@ struct BottomSheetPagoCarrito: View {
         carritoViewModel.modalidadesPagoDisponibles
     }
 
-    private var modalidadSeleccionada: String {
-        modalidadesPagoDisponibles.indices.contains(tabSeleccionado)
-            ? modalidadesPagoDisponibles[tabSeleccionado]
-            : (modalidadesPagoDisponibles.first ?? "TRANSFERENCIA")
-    }
-
     private var limitePagoEfectivo: Double {
         carritoViewModel.comercio?.limitePagoEfectivo ?? perfilUsuarioState.configuracion?.limitePagoEfectivo ?? 0.0
     }
 
     private var superaLimiteEfectivo: Bool {
         guard limitePagoEfectivo > 0 else { return false }
-        let descuento = carritoViewModel.calcularMontoDescuentoEfectivo()
+        let descuento = carritoViewModel.calcularMontoDescuentoEfectivo(aplicarEfectivo: modalidadSeleccionada == "EFECTIVO")
         let base = carritoViewModel.precioTotal - descuento
         return base > limitePagoEfectivo
     }
@@ -913,6 +907,10 @@ struct BottomSheetPagoCarrito: View {
         .onAppear  { carritoViewModel.onBottomSheetPagoShown()     }
         .onDisappear { carritoViewModel.onBottomSheetPagoDismissed() }
         .onAppear {
+            if !modalidadesPagoDisponibles.contains(modalidadSeleccionada) {
+                modalidadSeleccionada = modalidadesPagoDisponibles.first ?? "TRANSFERENCIA"
+            }
+            carritoViewModel.seleccionarModalidad(modalidadSeleccionada)
             Task {
                 await carritoViewModel.revalidarModalidadesPago(perfilUsuarioState: perfilUsuarioState)
             }
@@ -921,32 +919,37 @@ struct BottomSheetPagoCarrito: View {
             }
         }
         // Cuando cambian las modalidades disponibles (p.ej. revalidación al abrir el
-        // sheet), ajustar el tab seleccionado y sincronizar la modalidad con el ViewModel.
+        // sheet), ajustar la modalidad seleccionada y limpiar el estado de la que se quitó.
         .onChange(of: carritoViewModel.modalidadesPagoDisponibles) { _, _ in
-            if !modalidadesPagoDisponibles.indices.contains(tabSeleccionado) {
-                tabSeleccionado = 0
+            if !modalidadesPagoDisponibles.contains(modalidadSeleccionada) {
+                modalidadSeleccionada = modalidadesPagoDisponibles.first ?? "TRANSFERENCIA"
             }
-            carritoViewModel.onPagoTransferenciaChange(modalidadSeleccionada == "TRANSFERENCIA")
-            if modalidadSeleccionada == "EFECTIVO" {
-                carritoViewModel.iniciarValidacionUbicacion(perfilUsuarioState: perfilUsuarioState)
+            if !modalidadesPagoDisponibles.contains("TRANSFERENCIA") {
+                carritoViewModel.limpiarComprobante()
             }
+            if !modalidadesPagoDisponibles.contains("EFECTIVO") {
+                carritoViewModel.resetEfectivo()
+            }
+            carritoViewModel.seleccionarModalidad(modalidadSeleccionada)
         }
-        // Cuando llega un comprobante compartido desde otra app, auto-cambia al tab
+        // Cuando llega un comprobante compartido desde otra app, auto-cambia a
         // Transferencia y colapsa Datos Bancarios forzando la re-inicialización de
         // SeccionDesplegable("Comprobante") con expandidoInicialmente: true.
         // Equivalente al LaunchedEffect(comprobante) en BottomSheetPago de Android.
         .onChange(of: carritoViewModel.comprobanteSeleccionado) { _, comprobante in
             if comprobante != nil {
-                if let idx = modalidadesPagoDisponibles.firstIndex(of: "TRANSFERENCIA") {
-                    tabSeleccionado = idx
+                if modalidadesPagoDisponibles.contains("TRANSFERENCIA") {
+                    modalidadSeleccionada = "TRANSFERENCIA"
                 }
                 seccionComprobanteRefreshID = UUID()
             }
         }
-        .onChange(of: tabSeleccionado) { _, _ in
-            carritoViewModel.onPagoTransferenciaChange(modalidadSeleccionada == "TRANSFERENCIA")
-            if modalidadSeleccionada == "EFECTIVO" {
+        .onChange(of: modalidadSeleccionada) { _, nueva in
+            carritoViewModel.seleccionarModalidad(nueva)
+            if nueva == "EFECTIVO" {
                 carritoViewModel.iniciarValidacionUbicacion(perfilUsuarioState: perfilUsuarioState)
+            } else {
+                carritoViewModel.resetEfectivo()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
@@ -978,7 +981,7 @@ struct BottomSheetPagoCarrito: View {
                         subtotal: obtenerSubtotal(
                             tipoEntrega: carritoViewModel.tipoEntregaSeleccionada,
                             precioTotal: carritoViewModel.precioTotal,
-                            totalDescuentos: carritoViewModel.calcularTotalDescuentosSeleccionPago()
+                            totalDescuentos: carritoViewModel.calcularTotalDescuentosSeleccionPago(aplicarEfectivo: modalidadSeleccionada == "EFECTIVO")
                         ),
                         tipoEntrega: carritoViewModel.tipoEntregaSeleccionada,
                         envioGratisParaCliente: (carritoViewModel.comercio?.envios.envioGratisParaCliente ?? false) || carritoViewModel.tieneEnvioGratisPremio
@@ -986,7 +989,7 @@ struct BottomSheetPagoCarrito: View {
 
                     Spacer().frame(height: 8)
 
-                    SelectorMetodoPagoView(tabSeleccionado: $tabSeleccionado)
+                    SelectorMetodoPagoView(modalidadSeleccionada: $modalidadSeleccionada)
 
                     Spacer().frame(height: 8)
 
@@ -1044,6 +1047,7 @@ struct BottomSheetPagoCarrito: View {
             Spacer().frame(height: 12)
 
             Button(action: {
+                carritoViewModel.seleccionarModalidad(modalidadSeleccionada)
                 onConfirmarPedido()
                 dismiss()
             }) {
@@ -1272,14 +1276,14 @@ private struct CelularPaisSelector: View {
 
 private struct SelectorMetodoPagoView: View {
     @EnvironmentObject var carritoViewModel: CarritoViewModel
-    @Binding var tabSeleccionado: Int
+    @Binding var modalidadSeleccionada: String
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(Array(carritoViewModel.modalidadesPagoDisponibles.enumerated()), id: \.offset) { index, modalidad in
+            ForEach(carritoViewModel.modalidadesPagoDisponibles, id: \.self) { modalidad in
                 botonTab(
                     titulo: modalidad == "TRANSFERENCIA" ? "Transferencia" : "Efectivo",
-                    index: index
+                    modalidad: modalidad
                 )
             }
         }
@@ -1290,9 +1294,9 @@ private struct SelectorMetodoPagoView: View {
         )
     }
 
-    private func botonTab(titulo: String, index: Int) -> some View {
-        let seleccionado = tabSeleccionado == index
-        return Button(action: { tabSeleccionado = index }) {
+    private func botonTab(titulo: String, modalidad: String) -> some View {
+        let seleccionado = modalidadSeleccionada == modalidad
+        return Button(action: { modalidadSeleccionada = modalidad }) {
             Text(titulo)
                 .font(.custom("Barlow", size: 14))
                 .bold()

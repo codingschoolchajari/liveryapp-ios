@@ -197,35 +197,25 @@ class HomeViewModel: ObservableObject {
             
             let dispositivoID = UserDefaults.standard.string(forKey: ConfiguracionesUtil.ID_DISPOSITIVO_KEY) ?? ""
             
-            var nuevos = try await comerciosService.buscarProductosPorCategoriaSubcategoria(
+            let coordenadasUsuario = perfilUsuarioState.obtenerUsuarioDireccion()?.coordenadas.coordinates
+            let latitudUsuario = coordenadasUsuario?.first
+            let longitudUsuario = coordenadasUsuario.flatMap { $0.count > 1 ? $0[1] : nil }
+
+            let nuevos = try await comerciosService.buscarProductosPorCategoriaSubcategoria(
                 token: accessToken,
                 dispositivoID: dispositivoID,
                 localidad: ciudad,
                 categoria: categoria,
                 subcategoria: palabraClaveSeleccionada,
                 skip: paginaActualComerciosProductos * tamanoPaginaComerciosProductos,
-                limit: tamanoPaginaComerciosProductos
+                limit: tamanoPaginaComerciosProductos,
+                latitudUsuario: latitudUsuario,
+                longitudUsuario: longitudUsuario
             )
 
             if nuevos.isEmpty {
                 noHayMasComerciosProductos = true
             } else {
-                // Calcular distancia para cada comercio con productos
-                for i in 0..<nuevos.count {
-                    nuevos[i].distanciaUsuario = calcularDistanciaRedondeada(
-                        p1: perfilUsuarioState.obtenerUsuarioDireccion()?.coordenadas,
-                        p2: nuevos[i].direccion.coordenadas
-                    )
-                }
-                
-                // Ordenar por distancia
-                nuevos.sort {
-                    let abierto0 = DateUtils.comercioEstaAbierto(horarios: $0.horarios, estadoApertura: $0.estadoApertura)
-                    let abierto1 = DateUtils.comercioEstaAbierto(horarios: $1.horarios, estadoApertura: $1.estadoApertura)
-                    if abierto0 != abierto1 { return abierto0 }
-                    return ($0.distanciaUsuario ?? Int.max) < ($1.distanciaUsuario ?? Int.max)
-                }
-                
                 comerciosProductos += nuevos
                 paginaActualComerciosProductos += 1
             }

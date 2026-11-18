@@ -683,6 +683,13 @@ struct ListaComerciosProductos: View {
                     .cornerRadius(12)
                     
                     Spacer().frame(height: 4)
+                        .onAppear {
+                            if comercioProductos.idComercio == comerciosProductos.last?.idComercio {
+                                Task {
+                                    await homeViewModel.cargarMasComerciosProductos()
+                                }
+                            }
+                        }
                 }
             }
             .padding(.horizontal, 16)

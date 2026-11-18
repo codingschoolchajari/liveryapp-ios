@@ -186,7 +186,9 @@ class ComerciosService {
         categoria: String,
         subcategoria: String?,
         skip: Int,
-        limit: Int
+        limit: Int,
+        latitudUsuario: Double?,
+        longitudUsuario: Double?
     ) async throws -> [ComercioProductos] {
 
         guard var components = URLComponents(string: "\(comerciosURL)/buscarProductosPorCategoriaSubcategoria") else {
@@ -201,6 +203,11 @@ class ComerciosService {
 
         if let subcategoria, !subcategoria.isEmpty {
             queryItems.append(URLQueryItem(name: "subcategoria", value: subcategoria))
+        }
+
+        if let latitudUsuario, let longitudUsuario {
+            queryItems.append(URLQueryItem(name: "latitudUsuario", value: String(latitudUsuario)))
+            queryItems.append(URLQueryItem(name: "longitudUsuario", value: String(longitudUsuario)))
         }
 
         components.queryItems = queryItems

@@ -692,12 +692,19 @@ private struct ComplejoDropdown: View {
     let onSeleccionarComplejo: (ComplejoTermal) -> Void
     let onSeleccionarOtro: () -> Void
 
-    @State private var expanded = false
-
     var body: some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.15)) {
-                expanded.toggle()
+        Menu {
+            ForEach(complejos) { complejo in
+                Button {
+                    onSeleccionarComplejo(complejo)
+                } label: {
+                    Text(complejo.nombre)
+                }
+            }
+            Button {
+                onSeleccionarOtro()
+            } label: {
+                Text("Otro Complejo")
             }
         } label: {
             HStack {
@@ -708,7 +715,7 @@ private struct ComplejoDropdown: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer()
-                Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                Image(systemName: "chevron.down")
                     .font(.system(size: 12))
                     .foregroundColor(.grisSecundario)
             }
@@ -718,55 +725,5 @@ private struct ComplejoDropdown: View {
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.grisSecundario, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: 8))
         }
-        .overlay(alignment: .topLeading) {
-            if expanded {
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(complejos) { complejo in
-                            Button {
-                                onSeleccionarComplejo(complejo)
-                                withAnimation(.easeInOut(duration: 0.15)) {
-                                    expanded = false
-                                }
-                            } label: {
-                                Text(complejo.nombre)
-                                    .font(.custom("Barlow", size: 14))
-                                    .bold()
-                                    .foregroundColor(.negro)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, 12)
-                                    .frame(height: 40)
-                            }
-                            if complejo.id != complejos.last?.id {
-                                Divider()
-                            }
-                        }
-                        Button {
-                            onSeleccionarOtro()
-                            withAnimation(.easeInOut(duration: 0.15)) {
-                                expanded = false
-                            }
-                        } label: {
-                            Text("Otro Complejo")
-                                .font(.custom("Barlow", size: 14))
-                                .bold()
-                                .foregroundColor(.negro)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 12)
-                                .frame(height: 40)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .frame(maxHeight: 240)
-                .background(Color.blanco)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.grisSecundario, lineWidth: 1))
-                .shadow(radius: 4)
-                .offset(y: 48)
-                .zIndex(10)
-            }
-        }
-        .zIndex(expanded ? 10 : 0)
     }
 }

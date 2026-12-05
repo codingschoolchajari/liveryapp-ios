@@ -120,6 +120,25 @@ struct FormularioDireccionView: View {
 
                     MapaView(direccionViewModel: direccionViewModel)
 
+                    if direccionViewModel.tipoFormulario == .complejoTermal {
+                        if !direccionViewModel.mensajeBarrio.isEmpty {
+                            Text(direccionViewModel.mensajeBarrio)
+                                .font(.custom("Barlow", size: 14))
+                                .bold()
+                                .foregroundColor(.verdePrincipal)
+                                .multilineTextAlignment(.center)
+                                .frame(maxWidth: .infinity)
+                                .padding(.horizontal, 16)
+                        }
+
+                        FormularioComplejoTermal(
+                            complejos: direccionViewModel.complejosTermales,
+                            seleccionado: direccionViewModel.complejoSeleccionado,
+                            departamento: $direccionViewModel.departamento,
+                            onSeleccionarComplejo: { direccionViewModel.seleccionarComplejo($0) },
+                            onSeleccionarOtro: { direccionViewModel.seleccionarOtroComplejo() }
+                        )
+                    } else {
                     // Toggle: Buscar Dirección / Cargar Manualmente / Ubicación Actual
                     if direccionViewModel.mostrarSoloUbicacionActual {
                         Button {
@@ -285,6 +304,7 @@ struct FormularioDireccionView: View {
                         }
                     }
                     .frame(height: 72)
+                    }
 
                     // Indicaciones
                     VStack(alignment: .leading, spacing: 4) {
@@ -425,11 +445,21 @@ struct FormularioDireccionView: View {
     private func esFormularioValido(
         _ direccionViewModel: DireccionViewModel
     ) -> Bool {
-        !direccionViewModel.calle.isEmpty
-            && !direccionViewModel.numero.isEmpty
-            && !direccionViewModel.celularNumero.isEmpty
-            && direccionViewModel.coordenadas != nil
-            && (!direccionViewModel.modoUbicacionActual || !direccionViewModel.indicaciones.isEmpty)
+        switch direccionViewModel.tipoFormulario {
+        case .complejoTermal:
+            return direccionViewModel.complejoSeleccionado != nil
+                && !direccionViewModel.celularNumero.isEmpty
+        case .ubicacionActual:
+            return !direccionViewModel.calle.isEmpty
+                && !direccionViewModel.numero.isEmpty
+                && !direccionViewModel.celularNumero.isEmpty
+                && !direccionViewModel.indicaciones.isEmpty
+        case .normal:
+            return !direccionViewModel.calle.isEmpty
+                && !direccionViewModel.numero.isEmpty
+                && !direccionViewModel.celularNumero.isEmpty
+                && direccionViewModel.coordenadas != nil
+        }
     }
     
     private func guardarDireccion(
@@ -600,5 +630,140 @@ struct FormularioDireccionView: View {
                 }
             }
         }
+    }
+}
+
+private struct FormularioComplejoTermal: View {
+    let complejos: [ComplejoTermal]
+    let seleccionado: ComplejoTermal?
+    @Binding var departamento: String
+    let onSeleccionarComplejo: (ComplejoTermal) -> Void
+    let onSeleccionarOtro: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Complejo Turístico")
+                    .font(.custom("Barlow", size: 12))
+                    .bold()
+                    .foregroundColor(.negro)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                ComplejoDropdown(
+                    complejos: complejos,
+                    seleccionado: seleccionado,
+                    onSeleccionarComplejo: onSeleccionarComplejo,
+                    onSeleccionarOtro: onSeleccionarOtro
+                )
+            }
+            .frame(maxWidth: .infinity)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Bungalow")
+                    .font(.custom("Barlow", size: 12))
+                    .bold()
+                    .foregroundColor(.negro)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                TextField(
+                    text: $departamento,
+                    prompt: Text("").foregroundColor(.grisSecundario)
+                ) {}
+                .tint(.verdePrincipal)
+                .autocapitalization(.words)
+                .disableAutocorrection(true)
+                .font(.custom("Barlow", size: 16))
+                .bold()
+                .foregroundColor(.negro)
+                .padding(12)
+                .frame(minHeight: 48)
+                .background(Color.blanco)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.grisSecundario, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+            .frame(width: 100)
+        }
+    }
+}
+
+private struct ComplejoDropdown: View {
+    let complejos: [ComplejoTermal]
+    let seleccionado: ComplejoTermal?
+    let onSeleccionarComplejo: (ComplejoTermal) -> Void
+    let onSeleccionarOtro: () -> Void
+
+    @State private var expanded = false
+
+    var body: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.15)) {
+                expanded.toggle()
+            }
+        } label: {
+            HStack {
+                Text(seleccionado?.nombre ?? "")
+                    .font(.custom("Barlow", size: 14))
+                    .bold()
+                    .foregroundColor(seleccionado != nil ? .negro : .grisSecundario)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer()
+                Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 12))
+                    .foregroundColor(.grisSecundario)
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 48)
+            .background(Color.blanco)
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.grisSecundario, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .overlay(alignment: .topLeading) {
+            if expanded {
+                VStack(spacing: 0) {
+                    ForEach(complejos) { complejo in
+                        Button {
+                            onSeleccionarComplejo(complejo)
+                            withAnimation(.easeInOut(duration: 0.15)) {
+                                expanded = false
+                            }
+                        } label: {
+                            Text(complejo.nombre)
+                                .font(.custom("Barlow", size: 14))
+                                .bold()
+                                .foregroundColor(.negro)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 12)
+                                .frame(height: 40)
+                        }
+                        if complejo.id != complejos.last?.id {
+                            Divider()
+                        }
+                    }
+                    Button {
+                        onSeleccionarOtro()
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            expanded = false
+                        }
+                    } label: {
+                        Text("Otro Complejo")
+                            .font(.custom("Barlow", size: 14))
+                            .bold()
+                            .foregroundColor(.negro)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .frame(height: 40)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .background(Color.blanco)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.grisSecundario, lineWidth: 1))
+                .shadow(radius: 4)
+                .offset(y: 48)
+                .zIndex(10)
+            }
+        }
+        .zIndex(expanded ? 10 : 0)
     }
 }

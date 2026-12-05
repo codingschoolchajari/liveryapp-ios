@@ -8,6 +8,12 @@ import SwiftUI
 import CoreLocation
 import GooglePlaces
 
+enum TipoFormularioDireccion {
+    case normal
+    case ubicacionActual
+    case complejoTermal
+}
+
 @MainActor
 class DireccionViewModel: ObservableObject {
 
@@ -33,6 +39,13 @@ class DireccionViewModel: ObservableObject {
     @Published var modoUbicacionActual: Bool = false
     @Published var mostrarAvisoUbicacionActual: Bool = false
     @Published var mostrarSoloUbicacionActual: Bool = false
+
+    @Published var tipoFormulario: TipoFormularioDireccion = .normal
+    @Published var mensajeBarrio: String = ""
+    @Published var complejosTermales: [ComplejoTermal] = []
+    @Published var complejoSeleccionado: ComplejoTermal?
+
+    private var cargandoComplejos = false
 
     private var yaFijoUbicacionInicial = false
     private var geocodingTask: Task<Void, Never>? = nil
@@ -157,7 +170,29 @@ class DireccionViewModel: ObservableObject {
             print("Error: El objeto coordenadas es nulo")
             return nil
         }
-        
+
+        // En modo Complejo Termal saltamos la validación geográfica
+        if tipoFormulario == .complejoTermal {
+            guard complejoSeleccionado != nil else {
+                print("Error: No se seleccionó un complejo termal")
+                return nil
+            }
+            let dispositivoID = UserDefaults.standard.string(forKey: ConfiguracionesUtil.ID_DISPOSITIVO_KEY) ?? ""
+            let idDireccion = UUID().uuidString.lowercased()
+            do {
+                return try await guardarDireccionInterno(
+                    token: accessToken,
+                    dispositivoID: dispositivoID,
+                    email: email,
+                    idDireccion: idDireccion,
+                    coords: coords
+                )
+            } catch {
+                print("Error al guardar dirección (complejo termal): \(error.localizedDescription)")
+                return nil
+            }
+        }
+
         // En modo Ubicación Actual saltamos la validación geográfica
         if modoUbicacionActual {
             let dispositivoID = UserDefaults.standard.string(forKey: ConfiguracionesUtil.ID_DISPOSITIVO_KEY) ?? ""
@@ -217,6 +252,14 @@ class DireccionViewModel: ObservableObject {
     private func verificarBarrioPrivado(_ posicionActual: CLLocationCoordinate2D) async {
         guard let perfilUsuarioStateActual else { return }
 
+        // ⚠️ TEST: flag para forzar el formulario de complejo termal sin GPS.
+        if ConfiguracionesUtil.forzarFormularioComplejoTermal {
+            tipoFormulario = .complejoTermal
+            mensajeBarrio = "Seleccioná el complejo turístico donde te encontrás alojado."
+            await cargarComplejosTermales(localidad: "Termas de Río Hondo")
+            return
+        }
+
         do {
             await TokenRepository.repository.validarToken(perfilUsuarioState: perfilUsuarioStateActual)
             let accessToken = TokenRepository.repository.accessToken ?? ""
@@ -230,28 +273,98 @@ class DireccionViewModel: ObservableObject {
             )
 
             let localidad = ciudadResponse.ciudad
-            let esBarrioPrivado: Bool
             if localidad.isEmpty {
-                esBarrioPrivado = false
-            } else {
-                let response = try await coberturasService.comprobarUbicacionEnBarrioPrivado(
-                    token: accessToken,
-                    dispositivoID: dispositivoID,
-                    localidad: localidad,
-                    latitud: posicionActual.latitude,
-                    longitud: posicionActual.longitude
-                )
-                esBarrioPrivado = response.valor
+                tipoFormulario = .normal
+                mensajeBarrio = ""
+                mostrarSoloUbicacionActual = false
+                return
             }
 
-            mostrarSoloUbicacionActual = esBarrioPrivado
-            if esBarrioPrivado {
+            let response = try await coberturasService.comprobarUbicacionEnBarrioPrivado(
+                token: accessToken,
+                dispositivoID: dispositivoID,
+                localidad: localidad,
+                latitud: posicionActual.latitude,
+                longitud: posicionActual.longitude
+            )
+
+            mensajeBarrio = response.mensaje ?? ""
+
+            if !response.valor {
+                tipoFormulario = .normal
+                mostrarSoloUbicacionActual = false
+            } else if response.tipo == "complejoTermal" {
+                tipoFormulario = .complejoTermal
+                mostrarSoloUbicacionActual = false
+                await cargarComplejosTermales(localidad: localidad)
+            } else {
+                tipoFormulario = .ubicacionActual
+                mostrarSoloUbicacionActual = true
                 seleccionarModoUbicacionActual(mostrarAviso: false)
             }
         } catch {
+            tipoFormulario = .normal
+            mensajeBarrio = ""
             mostrarSoloUbicacionActual = false
             print("Error al verificar barrio privado: \(error.localizedDescription)")
         }
+    }
+
+    private func cargarComplejosTermales(localidad: String) async {
+        guard !cargandoComplejos, complejosTermales.isEmpty else { return }
+        cargandoComplejos = true
+        defer { cargandoComplejos = false }
+
+        guard let perfilUsuarioStateActual else { return }
+
+        do {
+            await TokenRepository.repository.validarToken(perfilUsuarioState: perfilUsuarioStateActual)
+            let accessToken = TokenRepository.repository.accessToken ?? ""
+            let dispositivoID = UserDefaults.standard.string(forKey: ConfiguracionesUtil.ID_DISPOSITIVO_KEY) ?? ""
+
+            let response = try await coberturasService.obtenerComplejosTermales(
+                token: accessToken,
+                dispositivoID: dispositivoID,
+                localidad: localidad
+            )
+            complejosTermales = response.complejos
+        } catch {
+            complejosTermales = []
+            print("Error al cargar complejos termales: \(error.localizedDescription)")
+        }
+
+        // ⚠️ TEST: si el flag está activo y la API no devolvió datos, inyectar ejemplos.
+        if ConfiguracionesUtil.forzarFormularioComplejoTermal && complejosTermales.isEmpty {
+            complejosTermales = [
+                ComplejoTermal(nombre: "Termas Chajarí", localidad: localidad, coordenadas: Point(coordinates: [-30.7586722, -57.980121])),
+                ComplejoTermal(nombre: "Termas El Sauce", localidad: localidad, coordenadas: Point(coordinates: [-30.75, -57.95]))
+            ]
+        }
+    }
+
+    func seleccionarComplejo(_ complejo: ComplejoTermal) {
+        complejoSeleccionado = complejo
+        calle = complejo.nombre
+        numero = ""
+        let coords = complejo.coordenadas.coordinates
+        if coords.count >= 2 {
+            coordenadas = CLLocationCoordinate2D(latitude: coords[0], longitude: coords[1])
+        }
+    }
+
+    func seleccionarOtroComplejo() {
+        complejoSeleccionado = ComplejoTermal(nombre: "Otro Complejo", localidad: nil, coordenadas: Point())
+        calle = "Otro Complejo"
+        numero = ""
+        if let gps = coordenadasInicialesGPS {
+            coordenadas = gps
+        }
+    }
+
+    func limpiarComplejo() {
+        complejoSeleccionado = nil
+        calle = ""
+        numero = ""
     }
 
     func confirmarGuardar(perfilUsuarioState: PerfilUsuarioState) async -> String? {

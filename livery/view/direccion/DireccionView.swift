@@ -720,15 +720,34 @@ private struct ComplejoDropdown: View {
         }
         .overlay(alignment: .topLeading) {
             if expanded {
-                VStack(spacing: 0) {
-                    ForEach(complejos) { complejo in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(complejos) { complejo in
+                            Button {
+                                onSeleccionarComplejo(complejo)
+                                withAnimation(.easeInOut(duration: 0.15)) {
+                                    expanded = false
+                                }
+                            } label: {
+                                Text(complejo.nombre)
+                                    .font(.custom("Barlow", size: 14))
+                                    .bold()
+                                    .foregroundColor(.negro)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 40)
+                            }
+                            if complejo.id != complejos.last?.id {
+                                Divider()
+                            }
+                        }
                         Button {
-                            onSeleccionarComplejo(complejo)
+                            onSeleccionarOtro()
                             withAnimation(.easeInOut(duration: 0.15)) {
                                 expanded = false
                             }
                         } label: {
-                            Text(complejo.nombre)
+                            Text("Otro Complejo")
                                 .font(.custom("Barlow", size: 14))
                                 .bold()
                                 .foregroundColor(.negro)
@@ -736,26 +755,10 @@ private struct ComplejoDropdown: View {
                                 .padding(.horizontal, 12)
                                 .frame(height: 40)
                         }
-                        if complejo.id != complejos.last?.id {
-                            Divider()
-                        }
-                    }
-                    Button {
-                        onSeleccionarOtro()
-                        withAnimation(.easeInOut(duration: 0.15)) {
-                            expanded = false
-                        }
-                    } label: {
-                        Text("Otro Complejo")
-                            .font(.custom("Barlow", size: 14))
-                            .bold()
-                            .foregroundColor(.negro)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 12)
-                            .frame(height: 40)
                     }
                 }
                 .frame(maxWidth: .infinity)
+                .frame(maxHeight: 240)
                 .background(Color.blanco)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.grisSecundario, lineWidth: 1))

@@ -640,6 +640,8 @@ private struct FormularioComplejoTermal: View {
     let onSeleccionarComplejo: (ComplejoTermal) -> Void
     let onSeleccionarOtro: () -> Void
 
+    @State private var estaExpandido = false
+
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
@@ -652,6 +654,7 @@ private struct FormularioComplejoTermal: View {
                 ComplejoDropdown(
                     complejos: complejos,
                     seleccionado: seleccionado,
+                    estaExpandido: $estaExpandido,
                     onSeleccionarComplejo: onSeleccionarComplejo,
                     onSeleccionarOtro: onSeleccionarOtro
                 )
@@ -683,47 +686,100 @@ private struct FormularioComplejoTermal: View {
             }
             .frame(width: 100)
         }
+        .zIndex(estaExpandido ? 100 : 0)
     }
 }
 
 private struct ComplejoDropdown: View {
     let complejos: [ComplejoTermal]
     let seleccionado: ComplejoTermal?
+    @Binding var estaExpandido: Bool
     let onSeleccionarComplejo: (ComplejoTermal) -> Void
     let onSeleccionarOtro: () -> Void
 
     var body: some View {
-        Menu {
-            ForEach(complejos) { complejo in
-                Button {
-                    onSeleccionarComplejo(complejo)
-                } label: {
-                    Text(complejo.nombre)
-                }
-            }
-            Button {
-                onSeleccionarOtro()
-            } label: {
-                Text("Otro Complejo")
-            }
-        } label: {
+        ZStack {
+            Text(seleccionado?.nombre ?? "")
+                .font(.custom("Barlow", size: 14))
+                .bold()
+                .foregroundColor(seleccionado != nil ? .negro : .grisSecundario)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 32)
+
             HStack {
-                Text(seleccionado?.nombre ?? "")
-                    .font(.custom("Barlow", size: 14))
-                    .bold()
-                    .foregroundColor(seleccionado != nil ? .negro : .grisSecundario)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
                 Spacer()
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 12))
+                Image(systemName: estaExpandido ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 12, weight: .bold))
                     .foregroundColor(.grisSecundario)
+                    .padding(.trailing, 16)
             }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 48)
-            .background(Color.blanco)
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.grisSecundario, lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .frame(height: 48)
+        .background(Color.blanco)
+        .clipShape(RoundedCorners(
+            radius: 8,
+            corners: estaExpandido ? [.topLeft, .topRight] : .allCorners
+        ))
+        .overlay(
+            RoundedCorners(radius: 8, corners: estaExpandido ? [.topLeft, .topRight] : .allCorners)
+                .stroke(Color.grisSecundario, lineWidth: 1)
+        )
+        .onTapGesture {
+            withAnimation(.spring()) {
+                estaExpandido.toggle()
+            }
+        }
+        .overlay(alignment: .top) {
+            if estaExpandido {
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: 48)
+
+                    VStack(spacing: 0) {
+                        Divider().background(Color.grisSecundario)
+
+                        ScrollView(showsIndicators: false) {
+                            VStack(spacing: 0) {
+                                ForEach(complejos) { complejo in
+                                    Button(action: {
+                                        onSeleccionarComplejo(complejo)
+                                        withAnimation(.spring()) { estaExpandido = false }
+                                    }) {
+                                        Text(complejo.nombre)
+                                            .font(.custom("Barlow", size: 14))
+                                            .bold()
+                                            .foregroundColor(.negro)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(.vertical, 12)
+                                            .padding(.horizontal, 20)
+                                    }
+                                }
+                                Button(action: {
+                                    onSeleccionarOtro()
+                                    withAnimation(.spring()) { estaExpandido = false }
+                                }) {
+                                    Text("Otro Complejo")
+                                        .font(.custom("Barlow", size: 14))
+                                        .bold()
+                                        .foregroundColor(.negro)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.vertical, 12)
+                                        .padding(.horizontal, 20)
+                                }
+                            }
+                        }
+                        .frame(maxHeight: 200)
+                        .gesture(DragGesture(minimumDistance: 0))
+                    }
+                    .background(Color.blanco)
+                    .clipShape(RoundedCorners(radius: 8, corners: [.bottomLeft, .bottomRight]))
+                    .overlay(
+                        RoundedCorners(radius: 8, corners: [.bottomLeft, .bottomRight])
+                            .stroke(Color.grisSecundario, lineWidth: 1)
+                    )
+                    .shadow(color: Color.black.opacity(0.1), radius: 10, x: 0, y: 5)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }

@@ -256,8 +256,10 @@ class DireccionViewModel: ObservableObject {
         // ⚠️ TEST: flag para forzar el formulario de complejo termal sin GPS.
         if ConfiguracionesUtil.forzarFormularioComplejoTermal {
             tipoFormulario = .complejoTermal
-            mensajeBarrio = "Seleccioná el complejo turístico donde te encontrás alojado."
-            await cargarComplejosTermales(localidad: "Termas de Río Hondo")
+            mostrarSoloUbicacionActual = false
+            let testLocalidad = ConfiguracionesUtil.localidadComplejoTermalTest
+            await cargarMensajeBarrioTest(localidad: testLocalidad)
+            await cargarComplejosTermales(localidad: testLocalidad)
             return
         }
 
@@ -311,6 +313,27 @@ class DireccionViewModel: ObservableObject {
         }
     }
 
+    private func cargarMensajeBarrioTest(localidad: String) async {
+        guard let perfilUsuarioStateActual else { return }
+        let punto = ConfiguracionesUtil.coordenadasComplejoTermalTest
+        do {
+            await TokenRepository.repository.validarToken(perfilUsuarioState: perfilUsuarioStateActual)
+            let accessToken = TokenRepository.repository.accessToken ?? ""
+            let dispositivoID = UserDefaults.standard.string(forKey: ConfiguracionesUtil.ID_DISPOSITIVO_KEY) ?? ""
+            let respuesta = try await coberturasService.comprobarUbicacionEnBarrioPrivado(
+                token: accessToken,
+                dispositivoID: dispositivoID,
+                localidad: localidad,
+                latitud: punto.lat,
+                longitud: punto.lng
+            )
+            mensajeBarrio = respuesta.mensaje ?? ""
+        } catch {
+            mensajeBarrio = ""
+            print("Error al cargar mensaje de complejo termal (test): \(error.localizedDescription)")
+        }
+    }
+
     private func cargarComplejosTermales(localidad: String) async {
         guard !cargandoComplejos, complejosTermales.isEmpty else { return }
         cargandoComplejos = true
@@ -332,14 +355,6 @@ class DireccionViewModel: ObservableObject {
         } catch {
             complejosTermales = []
             print("Error al cargar complejos termales: \(error.localizedDescription)")
-        }
-
-        // ⚠️ TEST: si el flag está activo y la API no devolvió datos, inyectar ejemplos.
-        if ConfiguracionesUtil.forzarFormularioComplejoTermal && complejosTermales.isEmpty {
-            complejosTermales = [
-                ComplejoTermal(nombre: "Termas Chajarí", localidad: localidad, coordenadas: Point(coordinates: [-30.7586722, -57.980121])),
-                ComplejoTermal(nombre: "Termas El Sauce", localidad: localidad, coordenadas: Point(coordinates: [-30.75, -57.95]))
-            ]
         }
     }
 

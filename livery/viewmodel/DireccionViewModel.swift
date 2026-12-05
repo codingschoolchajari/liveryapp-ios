@@ -253,16 +253,6 @@ class DireccionViewModel: ObservableObject {
     private func verificarBarrioPrivado(_ posicionActual: CLLocationCoordinate2D) async {
         guard let perfilUsuarioStateActual else { return }
 
-        // ⚠️ TEST: flag para forzar el formulario de complejo termal sin GPS.
-        if ConfiguracionesUtil.forzarFormularioComplejoTermal {
-            tipoFormulario = .complejoTermal
-            mostrarSoloUbicacionActual = false
-            let testLocalidad = ConfiguracionesUtil.localidadComplejoTermalTest
-            await cargarMensajeBarrioTest(localidad: testLocalidad)
-            await cargarComplejosTermales(localidad: testLocalidad)
-            return
-        }
-
         do {
             await TokenRepository.repository.validarToken(perfilUsuarioState: perfilUsuarioStateActual)
             let accessToken = TokenRepository.repository.accessToken ?? ""
@@ -310,27 +300,6 @@ class DireccionViewModel: ObservableObject {
             mensajeBarrio = ""
             mostrarSoloUbicacionActual = false
             print("Error al verificar barrio privado: \(error.localizedDescription)")
-        }
-    }
-
-    private func cargarMensajeBarrioTest(localidad: String) async {
-        guard let perfilUsuarioStateActual else { return }
-        let punto = ConfiguracionesUtil.coordenadasComplejoTermalTest
-        do {
-            await TokenRepository.repository.validarToken(perfilUsuarioState: perfilUsuarioStateActual)
-            let accessToken = TokenRepository.repository.accessToken ?? ""
-            let dispositivoID = UserDefaults.standard.string(forKey: ConfiguracionesUtil.ID_DISPOSITIVO_KEY) ?? ""
-            let respuesta = try await coberturasService.comprobarUbicacionEnBarrioPrivado(
-                token: accessToken,
-                dispositivoID: dispositivoID,
-                localidad: localidad,
-                latitud: punto.lat,
-                longitud: punto.lng
-            )
-            mensajeBarrio = respuesta.mensaje ?? ""
-        } catch {
-            mensajeBarrio = ""
-            print("Error al cargar mensaje de complejo termal (test): \(error.localizedDescription)")
         }
     }
 

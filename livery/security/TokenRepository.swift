@@ -27,9 +27,13 @@ final class TokenRepository {
     private var tokenUID: String?
     private var renovacionEnCurso: Task<String?, Never>?
 
-    /// Último token conocido (puede estar vencido; usar `obtenerTokenVigente`).
+    /// Último token conocido. Devuelve `nil` si está vencido, para que los llamadores
+    /// nunca envíen un JWT muerto. `URLSession.authorizedData(for:)` renueva al vuelo.
     var accessToken: String? {
-        lock.withLock { _accessToken }
+        lock.withLock {
+            guard let token = _accessToken, isTokenActive(token: token) else { return nil }
+            return token
+        }
     }
 
     /// Compatibilidad con los ViewModels existentes: asegura que `accessToken` sea vigente.

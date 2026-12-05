@@ -92,7 +92,6 @@ struct liveryApp: App {
 struct RootContainerView: View {
     @EnvironmentObject var navManager: NavigationManager
     @EnvironmentObject var perfilUsuarioState: PerfilUsuarioState
-    @AppStorage("logueado") var logueado: Bool = false
 
     private var formularioDatosPersonalesHabilitado: Bool? {
         perfilUsuarioState
@@ -106,7 +105,7 @@ struct RootContainerView: View {
             return
         }
 
-        // Primero verificar si hay nueva versión obligatoria (independiente del estado de login)
+        // Primero verificar si hay nueva versión obligatoria (independiente del estado de sesión)
         if let config = perfilUsuarioState.configuracion {
             let versionRequerida = config.plataformas.versionIOS
             let versionApp = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
@@ -116,55 +115,36 @@ struct RootContainerView: View {
             }
         }
 
-        guard logueado else {
-            // La navegación en modo invitado es manejada exclusivamente por
-            // SplashScreenView y signOut, que awaitan configurarUsuarioInvitado()
-            // antes de navegar. No navegamos aquí para evitar race conditions.
-            return
-        }
-
-        // Si el estado local dice "logueado" pero Firebase no tiene usuario válido,
-        // forzamos autenticación para evitar quedar en Home con estado inconsistente.
-        guard let firebaseUser = perfilUsuarioState.currentUser,
-              !firebaseUser.isAnonymous else {
-            logueado = false
-            if navManager.currentPhase != .auth {
-                navManager.replaceRoot(with: .auth)
+        // La sesión se decide por `sessionState` (derivado de Firebase), sin flags locales.
+        switch perfilUsuarioState.sessionState {
+        case .restoring:
+            if navManager.currentPhase != .loading {
+                navManager.replaceRoot(with: .loading)
             }
-            return
-        }
 
-        guard let user = perfilUsuarioState.usuario else {
-            Task {
-                await perfilUsuarioState.buscarUsuario()
-            }
-            return
-        }
-
-        // Evitamos decisiones intermedias hasta terminar la carga de configuración.
-        guard perfilUsuarioState.configuracionCargada else {
-            return
-        }
-
-        guard let formularioHabilitado = formularioDatosPersonalesHabilitado else {
-            return
-        }
-
-        if !formularioHabilitado {
+        case .guest:
             if navManager.currentPhase != .main {
                 navManager.replaceRoot(with: .main)
                 navManager.select(.home)
             }
-            return
-        }
 
-        if user.tienePerfilCompleto {
+        case .signedIn:
+            // Si el perfil está cargado y falta completar datos personales, ir a registro.
+            if perfilUsuarioState.configuracionCargada,
+               formularioDatosPersonalesHabilitado == true,
+               let user = perfilUsuarioState.usuario,
+               !user.tienePerfilCompleto {
+                if navManager.currentPhase != .registration {
+                    navManager.replaceRoot(with: .registration)
+                }
+                return
+            }
+
+            // Mientras el perfil carga o si falló, la app sigue siendo usable (Home).
             if navManager.currentPhase != .main {
                 navManager.replaceRoot(with: .main)
                 navManager.select(.home)
             }
-        } else if navManager.currentPhase != .registration {
-            navManager.replaceRoot(with: .registration)
         }
     }
 
@@ -189,7 +169,7 @@ struct RootContainerView: View {
         .onChange(of: perfilUsuarioState.currentUser?.uid) { _, _ in
             navegarSegunEstadoActual()
         }
-        .onChange(of: logueado) { oldVal, newVal in
+        .onChange(of: perfilUsuarioState.sessionState) { _, _ in
             navegarSegunEstadoActual()
         }
         .onReceive(perfilUsuarioState.$configuracion) { _ in

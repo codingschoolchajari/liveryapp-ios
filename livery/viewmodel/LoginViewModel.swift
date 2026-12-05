@@ -12,8 +12,6 @@ import FirebaseAuth
 @MainActor
 class LoginViewModel: ObservableObject {
     
-    @AppStorage("logueado") var logueado: Bool = false
-    
     func handleAuthorization(
         _ authorization: ASAuthorization,
         _ perfilUsuarioState: PerfilUsuarioState,
@@ -52,20 +50,11 @@ class LoginViewModel: ObservableObject {
                 }
 
                 Task {
-                    // 1. Preparamos el estado (Token, CurrentUser, etc)
+                    // La sesión la maneja el listener de Firebase (onUserChanged).
+                    // Aquí solo preparamos el estado y sincronizamos el perfil.
                     await perfilUsuarioState.inicializacion()
                     await perfilUsuarioState.actualizarUsuario()
                     await perfilUsuarioState.generarTokenFCM()
-                    
-                    // 2. Activamos el flag de logueado ANTES de buscar el usuario
-                    // Esto permite que el RootContainer esté listo para escuchar el cambio del objeto usuario
-                    await MainActor.run {
-                        self.logueado = true
-                    }
-
-                    // 3. Buscamos el usuario en el backend.
-                    // Al asignarse self.usuario dentro de esta función, el RootContainer reaccionará.
-                    await perfilUsuarioState.buscarUsuario()
 
                     let formularioHabilitado = perfilUsuarioState
                         .configuracion?
@@ -119,24 +108,16 @@ class LoginViewModel: ObservableObject {
     
     // Método para desloguearse
     func signOut(
-        perfilUsuarioState: PerfilUsuarioState,
         navManager: NavigationManager,
         carritoViewModel: CarritoViewModel
     ) {
         do {
             try Auth.auth().signOut()
-
-            perfilUsuarioState.usuario = nil
-            perfilUsuarioState.currentUser = nil
-            UserDefaults.standard.set(false, forKey: "logueado")
             carritoViewModel.limpiarCarrito()
-
-            Task {
-                await perfilUsuarioState.configurarUsuarioInvitado()
-                navManager.select(.home)
-                navManager.replaceRoot(with: .main)
-            }
-
+            // El listener de Firebase pasa a modo invitado y limpia el estado.
+            // RootContainerView navega según sessionState.
+            navManager.select(.home)
+            navManager.replaceRoot(with: .main)
             print("Usuario deslogueado y estado limpiado")
         } catch let error as NSError {
             print("Error al desloguear: \(error)")

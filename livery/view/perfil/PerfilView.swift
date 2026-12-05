@@ -163,7 +163,6 @@ struct SeccionSesion: View {
             
             Button {
                 loginViewModel.signOut(
-                    perfilUsuarioState: perfilUsuarioState,
                     navManager: navManager,
                     carritoViewModel: carritoViewModel
                 )
@@ -203,7 +202,7 @@ struct BottomSheetDireccionesView: View {
 
             let direcciones: [UsuarioDireccion] = perfilUsuarioState.direccionesDisponibles()
 
-            if perfilUsuarioState.tieneSesionAutenticada && perfilUsuarioState.perfilEstado == .error {
+            if perfilUsuarioState.tieneSesionAutenticada && perfilUsuarioState.usuario == nil && perfilUsuarioState.perfilEstado == .error {
                 VStack(spacing: 8) {
                     Text("No pudimos cargar tu cuenta")
                         .font(.custom("Barlow", size: 14))

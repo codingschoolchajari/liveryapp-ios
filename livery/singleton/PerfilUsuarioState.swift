@@ -22,14 +22,22 @@ class PerfilUsuarioState: ObservableObject {
     @Published var configuracion: Configuracion?
     @Published var configuracionCargada: Bool = false
     @Published var sesionInicializada: Bool = false
-    
+
+    /// Fase de la sesión, derivada de Firebase. Es la fuente única de la navegación.
+    enum SessionState: Equatable {
+        case restoring   // decidiendo al arrancar
+        case guest       // navegando sin cuenta (requisito de Apple)
+        case signedIn    // sesión real
+    }
+    @Published private(set) var sessionState: SessionState = .restoring
+
     @Published var idDireccionSeleccionada: String? = nil
     @Published var ciudadSeleccionada: String? = nil
     @Published private(set) var direccionInvitado: UsuarioDireccion? = nil
 
     /// `true` cuando no hay sesión real: sin usuario o usuario anónimo de Firebase.
-    var esInvitado: Bool { currentUser?.isAnonymous ?? true }
-    var tieneSesionAutenticada: Bool { currentUser != nil && !esInvitado }
+    var esInvitado: Bool { sessionState != .signedIn }
+    var tieneSesionAutenticada: Bool { sessionState == .signedIn }
 
     var categoriaSeleccionadaHome: String? = nil
 
@@ -56,14 +64,12 @@ class PerfilUsuarioState: ObservableObject {
     private var reintentoPerfilEnCurso = false
 
     init() {
-        // Única fuente de verdad: Firebase. Mantiene `currentUser` siempre sincronizado.
+        // Única fuente de verdad: Firebase. Un solo listener decide el estado de sesión
+        // y dispara la carga del perfil (equivalente a onUserChanged en Android).
         authListenerHandle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
             Task { @MainActor in
                 guard let self else { return }
-                if self.currentUser?.uid != user?.uid {
-                    TokenRepository.repository.limpiar()
-                }
-                self.currentUser = user
+                self.onUserChanged(user)
             }
         }
     }
@@ -74,7 +80,10 @@ class PerfilUsuarioState: ObservableObject {
         // Cargar primero la dirección persistida para que, al sincronizar usuario,
         // no se reemplace por la primera dirección disponible.
         await cargarDireccionSeleccionada()
-        await validarYSincronizarSesion()
+        // El invitado siempre usa la dirección por defecto, sin importar lo persistido.
+        if sessionState == .guest {
+            configurarEstadoInvitado()
+        }
         await buscarConfiguracion()
         
         // inicializacion() se llama también en cada login: suscribir una sola vez.
@@ -95,6 +104,54 @@ class PerfilUsuarioState: ObservableObject {
 
         sesionInicializada = true
     }
+
+    // MARK: - Sesión reactiva
+
+    /// Reacciona a cada cambio de usuario de Firebase.
+    /// - Usuario real → carga el perfil (con reintentos y autorreparación).
+    /// - Sin usuario real → modo invitado (dirección por defecto + token anónimo).
+    private func onUserChanged(_ user: FirebaseAuth.User?) {
+        if currentUser?.uid != user?.uid {
+            TokenRepository.repository.limpiar()
+        }
+        currentUser = user
+
+        if let user = user, !user.isAnonymous {
+            sessionState = .signedIn
+            usuario = nil
+            limpiarEstadoInvitado()
+            cargarUsuarioCacheSiCoincide(email: user.email)
+            Task { await cargarPerfilConReintentos() }
+        } else {
+            sessionState = .guest
+            usuario = nil
+            perfilEstado = .idle
+            limpiarUsuarioCache()
+            configurarEstadoInvitado()
+            Task { await asegurarSesionInvitadaLista() }
+        }
+    }
+
+    /// Asegura que, en modo invitado, exista una sesión anónima para obtener el token
+    /// del backend. Idempotente; lo llama el listener y el splash antes de navegar.
+    func asegurarSesionInvitadaLista() async {
+        guard sessionState == .guest else { return }
+        if Auth.auth().currentUser == nil {
+            do {
+                _ = try await Auth.auth().signInAnonymously()
+                print("[Invitado] Sesión anónima iniciada")
+            } catch {
+                print("[Invitado] Error iniciando sesión anónima: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func cargarPerfilConReintentos() async {
+        await buscarUsuario()
+        if perfilEstado == .error {
+            await reintentarCargaPerfil()
+        }
+    }
     
     func iniciarAlmacenamientoLocal(){
         let key = ConfiguracionesUtil.ID_DISPOSITIVO_KEY
@@ -106,39 +163,6 @@ class PerfilUsuarioState: ObservableObject {
             
             UserDefaults.standard.set(nuevoDispositivoID, forKey: key)
             print("Nuevo DispositivoID: \(nuevoDispositivoID)")
-        }
-    }
-    
-    func validarYSincronizarSesion() async {
-        // Capturamos el usuario de Firebase
-        let firebaseUser = Auth.auth().currentUser
-        self.currentUser = firebaseUser
-        
-        if let user = firebaseUser {
-            // Los usuarios anónimos solo necesitan el token para la API;
-            // no tienen perfil en el backend, así que no buscamos usuario.
-            guard !user.isAnonymous else {
-                self.usuario = nil
-                cargarEstadoInvitadoSiCorresponde()
-                return
-            }
-
-            limpiarEstadoInvitado()
-            cargarUsuarioCacheSiCoincide(email: user.email)
-
-            // El token propio se renueva dentro de TokenRepository; un error de red
-            // nunca desloguea. Si falla, se reintenta en segundo plano.
-            await buscarUsuario()
-            if perfilEstado == .error {
-                Task { await reintentarCargaPerfil() }
-            }
-        } else {
-            // No hay usuario en Firebase
-            self.usuario = nil
-            limpiarEstadoInvitado()
-            limpiarUsuarioCache()
-            // Evita estado mixto: logueado=true con sesión real inexistente.
-            UserDefaults.standard.set(false, forKey: "logueado")
         }
     }
     
@@ -172,8 +196,10 @@ class PerfilUsuarioState: ObservableObject {
             }
         } catch {
             print("Error al buscar usuario: \(error)")
-            perfilEstado = .error
+            // No marcar error si ya tenemos datos: un refresco en segundo plano
+            // que falla no debe mostrar el banner de "no pudimos cargar tu cuenta".
             if usuario == nil {
+                perfilEstado = .error
                 cargarUsuarioCacheSiCoincide(email: email)
             }
         }
@@ -450,43 +476,15 @@ class PerfilUsuarioState: ObservableObject {
     
     // MARK: - Usuario Invitado (modo sin sesión)
 
-    /// Configura el contexto de navegación de invitado con dirección por defecto
-    /// y sesión anónima de Firebase para obtener token de backend.
-    func configurarUsuarioInvitado() async {
-        // 1. Primero completar el sign-in anónimo para que el token esté listo
-        //    antes de que los observers disparen la carga de datos.
-        if Auth.auth().currentUser == nil {
-            do {
-                let result = try await Auth.auth().signInAnonymously()
-                self.currentUser = result.user
-                print("[Invitado] Sesión anónima iniciada: \(result.user.uid)")
-            } catch {
-                print("[Invitado] Error iniciando sesión anónima: \(error.localizedDescription)")
-            }
-        } else if let existing = Auth.auth().currentUser, existing.isAnonymous {
-            self.currentUser = existing
-            print("[Invitado] Reutilizando sesión anónima existente: \(existing.uid)")
-        } else if let existing = Auth.auth().currentUser {
-            print("[Invitado] currentUser existente NO es anónimo: \(existing.uid), isAnonymous=\(existing.isAnonymous)")
-        }
-
-        // 2. Solo después asignar el estado de invitado — así cuando HomeViewModel observe
-        //    ciudadSeleccionada, el token ya está disponible.
-        let idDireccionDefault = "_invitado_default_"
-        let coordenadasChajari = Point(coordinates: [-30.758463452217256, -57.98012148325772])
-        let direccionDefault = UsuarioDireccion(
-            id: idDireccionDefault,
-            calle: "Sarmiento",
-            numero: "2710",
-            departamento: "",
-            indicaciones: "Dirección por defecto",
-            coordenadas: coordenadasChajari
-        )
+    /// Prepara el contexto de invitado: dirección por defecto y ciudad fija.
+    /// La sesión anónima (para el token) se asegura en `asegurarSesionInvitadaLista`.
+    private func configurarEstadoInvitado() {
+        let direccionDefault = GuestContext.direccionPorDefecto
         self.usuario = nil
         self.direccionInvitado = direccionDefault
-        self.idDireccionSeleccionada = idDireccionDefault
-        self.ciudadSeleccionada = "chajari_entre-rios"
-        print("[Invitado] Estado seteado. currentUser=\(String(describing: self.currentUser?.uid)), ciudad=\(self.ciudadSeleccionada ?? "nil")")
+        self.idDireccionSeleccionada = direccionDefault.id
+        self.ciudadSeleccionada = GuestContext.ciudad
+        print("[Invitado] Estado seteado. uid=\(String(describing: self.currentUser?.uid)), ciudad=\(self.ciudadSeleccionada ?? "nil")")
     }
 
     func eliminarDireccion(idDireccion: String) async {
@@ -666,16 +664,7 @@ class PerfilUsuarioState: ObservableObject {
                 email: email
             )
             
-            // Forzar flujo de app a autenticación en RootContainerView
-            UserDefaults.standard.set(false, forKey: "logueado")
-            
-            // Limpiar datos locales
-            self.usuario = nil
-            self.currentUser = nil
-            limpiarEstadoInvitado()
-            limpiarUsuarioCache()
-            
-            // Cerrar sesión en Firebase
+            // Cerrar sesión en Firebase: el listener limpia el estado y pasa a invitado.
             try? Auth.auth().signOut()
             
         } catch {
@@ -714,29 +703,6 @@ class PerfilUsuarioState: ObservableObject {
 
     private func limpiarEstadoInvitado() {
         direccionInvitado = nil
-    }
-
-    private func cargarEstadoInvitadoSiCorresponde() {
-        if direccionInvitado == nil {
-            let idDireccionDefault = "_invitado_default_"
-            let coordenadasChajari = Point(coordinates: [-30.758463452217256, -57.98012148325772])
-            direccionInvitado = UsuarioDireccion(
-                id: idDireccionDefault,
-                calle: "Sarmiento",
-                numero: "2710",
-                departamento: "",
-                indicaciones: "Dirección por defecto",
-                coordenadas: coordenadasChajari
-            )
-        }
-
-        if idDireccionSeleccionada == nil {
-            idDireccionSeleccionada = direccionInvitado?.id
-        }
-
-        if ciudadSeleccionada == nil || ciudadSeleccionada?.isEmpty == true {
-            ciudadSeleccionada = "chajari_entre-rios"
-        }
     }
 }
 

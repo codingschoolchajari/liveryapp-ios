@@ -308,7 +308,7 @@ struct FormularioDireccionView: View {
 
                     // Indicaciones
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(direccionViewModel.modoUbicacionActual ? "Indicaciones de Entrega (obligatorio)" : "Indicaciones de Entrega")
+                        Text(direccionViewModel.modoUbicacionActual ? "Indicaciones de Entrega (obligatorio)" : "Indicaciones de Entrega (Opcional)")
                             .font(.custom("Barlow", size: 12))
                             .bold()
                             .foregroundColor(direccionViewModel.modoUbicacionActual ? .naranjaPrincipal : .negro)

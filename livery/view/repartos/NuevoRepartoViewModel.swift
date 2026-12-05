@@ -1,4 +1,4 @@
-﻿import Foundation
+import Foundation
 import CoreLocation
 import GooglePlaces
 
@@ -186,7 +186,7 @@ class NuevoRepartoViewModel: ObservableObject {
             if let bundleID = Bundle.main.bundleIdentifier {
                 request.setValue(bundleID, forHTTPHeaderField: "X-Ios-Bundle-Identifier")
             }
-            let (data, _) = try await URLSession.shared.data(for: request)
+            let (data, _) = try await URLSession.shared.authorizedData(for: request)
             guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 print("❌ [Geocoding] JSON inválido")
                 return

@@ -202,6 +202,19 @@ struct BottomSheetDireccionesView: View {
                 .padding(.top, 8)
 
             let direcciones: [UsuarioDireccion] = perfilUsuarioState.direccionesDisponibles()
+
+            if perfilUsuarioState.tieneSesionAutenticada && perfilUsuarioState.perfilEstado == .error {
+                VStack(spacing: 8) {
+                    Text("No pudimos cargar tu cuenta")
+                        .font(.custom("Barlow", size: 14))
+                        .foregroundColor(.rojoError)
+                    Button("Reintentar") {
+                        Task { await perfilUsuarioState.buscarUsuario() }
+                    }
+                    .font(.custom("Barlow", size: 14).bold())
+                }
+            }
+
             ForEach(direcciones, id: \.id) { direccion in
                 HStack {
                     Image("icono_ubicacion")

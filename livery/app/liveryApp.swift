@@ -42,6 +42,8 @@ struct liveryApp: App {
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
                 ImageCache.shared.clearAll()
+                // Si el perfil no cargó (red, token), reintentar al volver a la app.
+                Task { await perfilUsuarioState.recargarPerfilSiHaceFalta() }
             }
         }
     }

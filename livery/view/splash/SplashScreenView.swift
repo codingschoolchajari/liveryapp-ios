@@ -19,7 +19,9 @@ struct SplashScreenView: View {
                 await perfilUsuarioState.inicializacion()
                 
                 // 2. Si existe una sesión real, no la expulsamos por fallas transitorias
-                if logueado && perfilUsuarioState.tieneSesionAutenticada {
+                // Firebase es la fuente de verdad: si hay sesión real, se restaura aunque el flag local se haya perdido.
+                if perfilUsuarioState.tieneSesionAutenticada {
+                    logueado = true
                     await perfilUsuarioState.generarTokenFCM()
 
                     if perfilUsuarioState.usuario == nil {

@@ -161,7 +161,8 @@ class DireccionViewModel: ObservableObject {
         await TokenRepository.repository.validarToken(perfilUsuarioState: perfilUsuarioState)
         let accessToken = TokenRepository.repository.accessToken ?? ""
 
-        guard let email = perfilUsuarioState.usuario?.email else {
+        await perfilUsuarioState.asegurarPerfil()
+        guard let email = perfilUsuarioState.emailActual else {
             print("Error: No existe email del usuario")
             return nil
         }
@@ -370,7 +371,8 @@ class DireccionViewModel: ObservableObject {
     func confirmarGuardar(perfilUsuarioState: PerfilUsuarioState) async -> String? {
         mostrarPopupAdvertencia = false
 
-        guard let email = perfilUsuarioState.usuario?.email else {
+        await perfilUsuarioState.asegurarPerfil()
+        guard let email = perfilUsuarioState.emailActual else {
             print("Error: No existe email del usuario")
             return nil
         }
@@ -569,7 +571,7 @@ class DireccionViewModel: ObservableObject {
             if let bundleID = Bundle.main.bundleIdentifier {
                 request.setValue(bundleID, forHTTPHeaderField: "X-Ios-Bundle-Identifier")
             }
-            let (data, _) = try await URLSession.shared.data(for: request)
+            let (data, _) = try await URLSession.shared.authorizedData(for: request)
             guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 print("❌ [Geocoding] JSON inválido")
                 return

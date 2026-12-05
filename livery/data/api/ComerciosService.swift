@@ -28,7 +28,7 @@ class ComerciosService {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue(dispositivoID, forHTTPHeaderField: "dispositivoID")
 
-        let (data, _) = try await URLSession.shared.data(for: request)
+        let (data, _) = try await URLSession.shared.authorizedData(for: request)
         return try JSONDecoder().decode(Comercio.self, from: data)
     }
 
@@ -48,7 +48,7 @@ class ComerciosService {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue(dispositivoID, forHTTPHeaderField: "dispositivoID")
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await URLSession.shared.authorizedData(for: request)
         guard let httpResponse = response as? HTTPURLResponse,
               200...299 ~= httpResponse.statusCode else {
             throw URLError(.badServerResponse)
@@ -90,7 +90,7 @@ class ComerciosService {
         request.setValue(dispositivoID, forHTTPHeaderField: "dispositivoID")
         request.setValue(localidad, forHTTPHeaderField: "localidad")
 
-        let (data, _) = try await URLSession.shared.data(for: request)
+        let (data, _) = try await URLSession.shared.authorizedData(for: request)
         return try JSONDecoder().decode([Comercio].self, from: data)
     }
 
@@ -109,7 +109,7 @@ class ComerciosService {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue(dispositivoID, forHTTPHeaderField: "dispositivoID")
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await URLSession.shared.authorizedData(for: request)
         guard let httpResponse = response as? HTTPURLResponse,
               200...299 ~= httpResponse.statusCode else {
             throw URLError(.badServerResponse)
@@ -145,7 +145,7 @@ class ComerciosService {
         request.setValue(dispositivoID, forHTTPHeaderField: "dispositivoID")
         request.setValue(localidad, forHTTPHeaderField: "localidad")
 
-        let (data, _) = try await URLSession.shared.data(for: request)
+        let (data, _) = try await URLSession.shared.authorizedData(for: request)
         
         return try JSONDecoder().decode([ComercioDescuentos].self, from: data)
     }
@@ -175,7 +175,7 @@ class ComerciosService {
         request.setValue(dispositivoID, forHTTPHeaderField: "dispositivoID")
         request.setValue(localidad, forHTTPHeaderField: "localidad")
 
-        let (data, _) = try await URLSession.shared.data(for: request)
+        let (data, _) = try await URLSession.shared.authorizedData(for: request)
         return try JSONDecoder().decode([ComercioProductos].self, from: data)
     }
 
@@ -220,7 +220,7 @@ class ComerciosService {
         request.setValue(dispositivoID, forHTTPHeaderField: "dispositivoID")
         request.setValue(localidad, forHTTPHeaderField: "localidad")
 
-        let (data, _) = try await URLSession.shared.data(for: request)
+        let (data, _) = try await URLSession.shared.authorizedData(for: request)
         return try JSONDecoder().decode([ComercioProductos].self, from: data)
     }
 
@@ -239,7 +239,7 @@ class ComerciosService {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue(dispositivoID, forHTTPHeaderField: "dispositivoID")
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await URLSession.shared.authorizedData(for: request)
         guard let httpResponse = response as? HTTPURLResponse,
               200...299 ~= httpResponse.statusCode else {
             throw URLError(.badServerResponse)
@@ -263,7 +263,7 @@ class ComerciosService {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue(dispositivoID, forHTTPHeaderField: "dispositivoID")
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await URLSession.shared.authorizedData(for: request)
         guard let httpResponse = response as? HTTPURLResponse,
               200...299 ~= httpResponse.statusCode else {
             throw URLError(.badServerResponse)

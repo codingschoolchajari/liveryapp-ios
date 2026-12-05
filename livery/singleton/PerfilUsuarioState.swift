@@ -32,6 +32,20 @@ class PerfilUsuarioState: ObservableObject {
     var tieneSesionAutenticada: Bool { currentUser != nil && !esInvitado }
 
     var categoriaSeleccionadaHome: String? = nil
+
+    /// Estado de la carga del perfil desde el backend.
+    enum PerfilEstado: Equatable {
+        case idle, cargando, listo, error
+    }
+    @Published private(set) var perfilEstado: PerfilEstado = .idle
+
+    /// Email de la cuenta activa. Prioriza Firebase (fuente de verdad de la sesión)
+    /// para no depender de que el perfil del backend haya cargado.
+    var emailActual: String? {
+        guard let user = Auth.auth().currentUser, !user.isAnonymous else { return nil }
+        let email = (user.email ?? usuario?.email ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return email.isEmpty ? nil : email
+    }
     
     private let configuracionesService = ConfiguracionesService()
     private let coberturasService = CoberturasService()
@@ -39,6 +53,20 @@ class PerfilUsuarioState: ObservableObject {
     
     private var authListenerHandle: AuthStateDidChangeListenerHandle?
     private var cancellables = Set<AnyCancellable>()
+    private var reintentoPerfilEnCurso = false
+
+    init() {
+        // Única fuente de verdad: Firebase. Mantiene `currentUser` siempre sincronizado.
+        authListenerHandle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
+            Task { @MainActor in
+                guard let self else { return }
+                if self.currentUser?.uid != user?.uid {
+                    TokenRepository.repository.limpiar()
+                }
+                self.currentUser = user
+            }
+        }
+    }
 
     func inicializacion() async {
         sesionInicializada = false
@@ -49,18 +77,21 @@ class PerfilUsuarioState: ObservableObject {
         await validarYSincronizarSesion()
         await buscarConfiguracion()
         
-        Publishers.CombineLatest(
-            $idDireccionSeleccionada,
-            $usuario
-        )
-        .sink { [weak self] _, _ in
-            guard let self else { return }
+        // inicializacion() se llama también en cada login: suscribir una sola vez.
+        if cancellables.isEmpty {
+            Publishers.CombineLatest(
+                $idDireccionSeleccionada,
+                $usuario
+            )
+            .sink { [weak self] _, _ in
+                guard let self else { return }
 
-            Task {
-                await self.obtenerCiudadSeleccionada()
+                Task {
+                    await self.obtenerCiudadSeleccionada()
+                }
             }
+            .store(in: &cancellables)
         }
-        .store(in: &cancellables)
 
         sesionInicializada = true
     }
@@ -95,24 +126,11 @@ class PerfilUsuarioState: ObservableObject {
             limpiarEstadoInvitado()
             cargarUsuarioCacheSiCoincide(email: user.email)
 
-            do {
-                // Intentamos obtener el token.
-                // Si expiró, Firebase lo refresca automáticamente aquí.
-                let _ = try await user.getIDToken(forcingRefresh: false)
-                print("Token validado/refrescado correctamente")
-                
-                // Una vez que el token es seguro, buscamos al usuario en el backend
-                await buscarUsuario()
-                
-            } catch {
-                // Un error de red no debe desloguear al usuario automáticamente.
-                do {
-                    let _ = try await user.getIDToken(forcingRefresh: true)
-                    print("Token refrescado forzadamente")
-                    await buscarUsuario()
-                } catch {
-                    print("No se pudo validar sesión en este intento: \(error.localizedDescription)")
-                }
+            // El token propio se renueva dentro de TokenRepository; un error de red
+            // nunca desloguea. Si falla, se reintenta en segundo plano.
+            await buscarUsuario()
+            if perfilEstado == .error {
+                Task { await reintentarCargaPerfil() }
             }
         } else {
             // No hay usuario en Firebase
@@ -124,18 +142,23 @@ class PerfilUsuarioState: ObservableObject {
         }
     }
     
+    /// Carga el perfil desde el backend. Si el usuario no existe en el backend (404),
+    /// lo crea (PUT /actualizar) y vuelve a pedirlo: repara cuentas que existen en
+    /// Firebase pero quedaron sin documento en la base.
     func buscarUsuario() async {
-        await TokenRepository.repository.validarToken(perfilUsuarioState: self)
-        let accessToken = TokenRepository.repository.accessToken ?? ""
-        
-        do{
-            let dispositivoID = UserDefaults.standard.string(forKey: ConfiguracionesUtil.ID_DISPOSITIVO_KEY) ?? ""
-            
-            self.usuario = try await usuariosService.buscarUsuario(
-                token: accessToken,
-                dispositivoID: dispositivoID,
-                email: currentUser?.email ?? ""
-            )
+        guard let email = emailActual else { return }
+        if usuario == nil { perfilEstado = .cargando }
+
+        do {
+            do {
+                self.usuario = try await traerUsuario(email: email)
+            } catch UsuariosServiceError.usuarioNoEncontrado {
+                print("[Perfil] Usuario inexistente en backend, creándolo...")
+                guard await actualizarUsuario() else { throw UsuariosServiceError.usuarioNoEncontrado }
+                self.usuario = try await traerUsuario(email: email)
+            }
+
+            perfilEstado = .listo
             limpiarEstadoInvitado()
             guardarUsuarioCache()
 
@@ -147,16 +170,60 @@ class PerfilUsuarioState: ObservableObject {
                 idDireccionSeleccionada = nil
                 UserDefaults.standard.removeObject(forKey: ConfiguracionesUtil.ID_DIRECCION_KEY)
             }
-        }
-        catch {
+        } catch {
             print("Error al buscar usuario: \(error)")
+            perfilEstado = .error
             if usuario == nil {
-                cargarUsuarioCacheSiCoincide(email: currentUser?.email)
+                cargarUsuarioCacheSiCoincide(email: email)
             }
         }
     }
+
+    private func traerUsuario(email: String) async throws -> Usuario {
+        await TokenRepository.repository.validarToken(perfilUsuarioState: self)
+        let accessToken = TokenRepository.repository.accessToken ?? ""
+        let dispositivoID = UserDefaults.standard.string(forKey: ConfiguracionesUtil.ID_DISPOSITIVO_KEY) ?? ""
+        return try await usuariosService.buscarUsuario(
+            token: accessToken,
+            dispositivoID: dispositivoID,
+            email: email
+        )
+    }
+
+    /// Reintenta cargar el perfil con backoff (2s, 4s, 8s). Seguro de llamar varias veces.
+    func reintentarCargaPerfil() async {
+        guard tieneSesionAutenticada, !reintentoPerfilEnCurso else { return }
+        reintentoPerfilEnCurso = true
+        defer { reintentoPerfilEnCurso = false }
+
+        for espera in [2, 4, 8] {
+            try? await Task.sleep(nanoseconds: UInt64(espera) * 1_000_000_000)
+            guard tieneSesionAutenticada else { return }
+            await buscarUsuario()
+            if perfilEstado == .listo { return }
+        }
+    }
+
+    /// Garantiza que el usuario exista en el backend antes de operar sobre él
+    /// (p. ej. guardar una dirección). Repara cuentas sin documento.
+    func asegurarPerfil() async {
+        guard tieneSesionAutenticada else { return }
+        if usuario == nil || perfilEstado != .listo {
+            await buscarUsuario()
+        }
+    }
+
+    /// Para llamar al volver la app a primer plano o desde un botón "Reintentar".
+    func recargarPerfilSiHaceFalta() async {
+        guard tieneSesionAutenticada else { return }
+        if usuario == nil || perfilEstado == .error {
+            await buscarUsuario()
+        }
+    }
     
-    func actualizarUsuario() async {
+    @discardableResult
+    func actualizarUsuario() async -> Bool {
+        guard let email = emailActual else { return false }
         await TokenRepository.repository.validarToken(perfilUsuarioState: self)
         let accessToken = TokenRepository.repository.accessToken ?? ""
         
@@ -164,7 +231,7 @@ class PerfilUsuarioState: ObservableObject {
             let dispositivoID = UserDefaults.standard.string(forKey: ConfiguracionesUtil.ID_DISPOSITIVO_KEY) ?? ""
             
             let usuarioActualizado = Usuario (
-                email: currentUser?.email ?? "",
+                email: email,
                 nombre: currentUser?.displayName ?? ""
             )
             
@@ -173,9 +240,11 @@ class PerfilUsuarioState: ObservableObject {
                 dispositivoID: dispositivoID,
                 usuario: usuarioActualizado
             )
+            return true
         }
         catch {
             print("Error al actualizar usuario: \(error)")
+            return false
         }
     }
     
@@ -191,7 +260,7 @@ class PerfilUsuarioState: ObservableObject {
                 apellido: apellido
             )
 
-            guard let email = currentUser?.email else {
+            guard let email = emailActual else {
                 print("No hay sesión de usuario activa")
                 return
             }
@@ -213,7 +282,7 @@ class PerfilUsuarioState: ObservableObject {
         let accessToken = TokenRepository.repository.accessToken ?? ""
 
         do {
-            guard let email = currentUser?.email, !email.isEmpty else {
+            guard let email = emailActual, !email.isEmpty else {
                 return false
             }
 
@@ -426,7 +495,7 @@ class PerfilUsuarioState: ObservableObject {
         
         let dispositivoID = UserDefaults.standard.string(forKey: ConfiguracionesUtil.ID_DISPOSITIVO_KEY) ?? ""
     
-        guard let email = currentUser?.email, !email.isEmpty else {
+        guard let email = emailActual, !email.isEmpty else {
             return
         }
 
@@ -466,7 +535,7 @@ class PerfilUsuarioState: ObservableObject {
             nombre: String,
             imagenURL: String?
     ) async {
-        guard let email = currentUser?.email, !email.isEmpty else { return }
+        guard let email = emailActual, !email.isEmpty else { return }
         
         // 1. CREAR EL OBJETO
         let nuevoFavorito = UsuarioFavorito(
@@ -510,7 +579,7 @@ class PerfilUsuarioState: ObservableObject {
     }
 
     func eliminarFavorito(idFavorito: String?) async {
-        guard let email = currentUser?.email, !email.isEmpty, let id = idFavorito else { return }
+        guard let email = emailActual, !email.isEmpty, let id = idFavorito else { return }
         
         // 1. ACTUALIZACIÓN OPTIMISTA
         let copiaUsuarioPrevio = self.usuario
@@ -552,7 +621,7 @@ class PerfilUsuarioState: ObservableObject {
             let tokenFCM = try await Messaging.messaging().token()
             
             // 3. Obtener el email del usuario (Asumiendo que usas Firebase Auth)
-            let email = currentUser?.email ?? ""
+            let email = emailActual ?? ""
             
             // 4. Llamar a tu repositorio para actualizar en el backend
             // Nota: Asegúrate de que tu función en el repo sea 'async'
@@ -584,7 +653,7 @@ class PerfilUsuarioState: ObservableObject {
         await TokenRepository.repository.validarToken(perfilUsuarioState: self)
         let accessToken = TokenRepository.repository.accessToken ?? ""
         
-        guard let email = currentUser?.email, !email.isEmpty else {
+        guard let email = emailActual, !email.isEmpty else {
             return
         }
         
@@ -616,7 +685,7 @@ class PerfilUsuarioState: ObservableObject {
 
     private func guardarUsuarioCache() {
         guard let usuario,
-              let email = currentUser?.email,
+              let email = emailActual,
               !email.isEmpty,
               let data = try? JSONEncoder().encode(usuario) else {
             return

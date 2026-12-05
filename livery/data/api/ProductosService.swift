@@ -22,7 +22,7 @@ class ProductosService {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue(dispositivoID, forHTTPHeaderField: "dispositivoID")
 
-        let (data, _) = try await URLSession.shared.data(for: request)
+        let (data, _) = try await URLSession.shared.authorizedData(for: request)
         return try JSONDecoder().decode(PrecioResponse.self, from: data)
     }
 }

@@ -5,70 +5,145 @@
 //  Created by Nicolas Matias Garay on 18/12/2025.
 //
 import Foundation
+import FirebaseAuth
 import JWTDecode
 
-// Singleton
-class TokenRepository {
+/// Mantiene el JWT propio de la API (derivado del ID token de Firebase).
+///
+/// - Renueva de forma anticipada (antes de que venza).
+/// - Serializa renovaciones concurrentes (una sola request en vuelo).
+/// - Reintenta ante fallos transitorios de red.
+/// - Descarta el token si cambió el usuario de Firebase.
+final class TokenRepository {
     static let repository = TokenRepository()
-    
+
+    /// Se renueva si falta menos que esto para que venza.
+    private static let margenRenovacion: TimeInterval = 5 * 60
+    private static let maxIntentos = 3
+
     private let tokenService = TokenService()
-    
-    var accessToken: String?
-    
-    func solicitarToken(
-        firebaseIdToken: String
-    ) async {
-        let dispositivoID = UserDefaults.standard.string(forKey: ConfiguracionesUtil.ID_DISPOSITIVO_KEY) ?? ""
-        
-        do {
-            let respuesta = try await tokenService.solicitarToken(
-                request: FirebaseTokenRequest(firebaseIdToken: firebaseIdToken),
-                dispositivoID: dispositivoID
-            )
-            
-            self.accessToken = respuesta.accessToken
-        } catch {
-            print("Error solicitando token: \(error)")
+    private let lock = NSLock()
+    private var _accessToken: String?
+    private var tokenUID: String?
+    private var renovacionEnCurso: Task<String?, Never>?
+
+    /// Último token conocido (puede estar vencido; usar `obtenerTokenVigente`).
+    var accessToken: String? {
+        lock.withLock { _accessToken }
+    }
+
+    /// Compatibilidad con los ViewModels existentes: asegura que `accessToken` sea vigente.
+    func validarToken(perfilUsuarioState: PerfilUsuarioState) async {
+        _ = await obtenerTokenVigente()
+    }
+
+    /// Devuelve un token vigente, renovándolo si hace falta. `nil` si no hay sesión de Firebase
+    /// o si no se pudo renovar (el token previo, si existe, sigue disponible en `accessToken`).
+    func obtenerTokenVigente(forzar: Bool = false) async -> String? {
+        guard let uid = Auth.auth().currentUser?.uid else { return nil }
+
+        if !forzar, let token = tokenValido(para: uid) {
+            return token
+        }
+
+        let tarea = tareaDeRenovacion()
+        let resultado = await tarea.value
+        lock.withLock { renovacionEnCurso = nil }
+        return resultado
+    }
+
+    func limpiar() {
+        lock.withLock {
+            _accessToken = nil
+            tokenUID = nil
         }
     }
-    
-    func validarToken(perfilUsuarioState: PerfilUsuarioState) async {
-        do {
-            if !isTokenActive(token: self.accessToken) {
-                print("[Token] accessToken inactivo, solicitando nuevo...")
-                if let firebaseIdToken = await perfilUsuarioState.obtenerFirebaseIdToken() {
-                    print("[Token] Firebase ID Token obtenido, solicitando accessToken...")
-                    await solicitarToken(firebaseIdToken: firebaseIdToken)
-                    print("[Token] accessToken resultado: \(self.accessToken != nil ? "OK" : "nil")")
-                } else {
-                    print("[Token] ERROR: No se pudo obtener Firebase ID Token")
+
+    // MARK: - Privado
+
+    private func tareaDeRenovacion() -> Task<String?, Never> {
+        lock.withLock {
+            if let existente = renovacionEnCurso { return existente }
+            let nueva = Task<String?, Never> { [weak self] in
+                await self?.renovar() ?? nil
+            }
+            renovacionEnCurso = nueva
+            return nueva
+        }
+    }
+
+    private func tokenValido(para uid: String) -> String? {
+        lock.withLock {
+            guard let token = _accessToken, tokenUID == uid,
+                  isTokenActive(token: token, margen: Self.margenRenovacion) else { return nil }
+            return token
+        }
+    }
+
+    private func guardar(token: String, uid: String) {
+        lock.withLock {
+            _accessToken = token
+            tokenUID = uid
+        }
+    }
+
+    private func renovar() async -> String? {
+        guard let user = Auth.auth().currentUser else { return nil }
+        let uid = user.uid
+        let dispositivoID = UserDefaults.standard.string(forKey: ConfiguracionesUtil.ID_DISPOSITIVO_KEY) ?? ""
+
+        for intento in 1...Self.maxIntentos {
+            do {
+                let firebaseIdToken = try await user.getIDToken()
+                let respuesta = try await tokenService.solicitarToken(
+                    request: FirebaseTokenRequest(firebaseIdToken: firebaseIdToken),
+                    dispositivoID: dispositivoID
+                )
+                guardar(token: respuesta.accessToken, uid: uid)
+                return respuesta.accessToken
+            } catch {
+                print("[Token] intento \(intento)/\(Self.maxIntentos) falló: \(error)")
+                if intento < Self.maxIntentos {
+                    try? await Task.sleep(nanoseconds: UInt64(intento) * 700_000_000)
                 }
-            } else {
-                print("[Token] accessToken vigente, reutilizando")
             }
         }
+        return nil
     }
 }
 
-func isTokenActive(token: String?) -> Bool {
-    guard let token = token else {
+func isTokenActive(token: String?, margen: TimeInterval = 0) -> Bool {
+    guard let token = token,
+          let jwt = try? decode(jwt: token),
+          let expiresAt = jwt.expiresAt else {
         return false
     }
+    return expiresAt > Date().addingTimeInterval(margen)
+}
 
-    do {
-        // Decodifica el token JWT sin verificar la firma
-        let jwt = try decode(jwt: token)
+// MARK: - URLSession con renovación automática de token
 
-        // Obtén la fecha de expiración (exp) del token
-        if let expiresAt = jwt.expiresAt {
-            // Compara la fecha de expiración con la fecha actual
-            return expiresAt > Date()
-        } else {
-            // Si el token no tiene fecha de expiración, lo consideramos no válido
-            return false
+extension URLSession {
+    /// Igual que `data(for:)`, pero para requests con `Authorization: Bearer`:
+    /// usa siempre un token vigente y, si el servidor responde 401, renueva y reintenta una vez.
+    func authorizedData(for request: URLRequest) async throws -> (Data, URLResponse) {
+        guard request.value(forHTTPHeaderField: "Authorization")?.hasPrefix("Bearer") == true else {
+            return try await data(for: request)
         }
-    } catch {
-        // Si ocurre un error al decodificar, el token no es válido
-        return false
+
+        var req = request
+        if let token = await TokenRepository.repository.obtenerTokenVigente() {
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+
+        let (data, response) = try await self.data(for: req)
+
+        if (response as? HTTPURLResponse)?.statusCode == 401,
+           let nuevo = await TokenRepository.repository.obtenerTokenVigente(forzar: true) {
+            req.setValue("Bearer \(nuevo)", forHTTPHeaderField: "Authorization")
+            return try await self.data(for: req)
+        }
+
+        return (data, response)
     }
 }

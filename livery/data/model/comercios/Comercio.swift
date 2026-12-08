@@ -105,6 +105,8 @@ struct Comercio: Codable, Identifiable {
     var menuActivo: String? = nil
     var formato: String? = nil
     var distanciaUsuario: Int? = nil
+    var seccionesHabilitadas: [String]? = nil
+    var repartidoresPropiosRegistrados: Bool? = nil
     
     var id: String {
         idInterno

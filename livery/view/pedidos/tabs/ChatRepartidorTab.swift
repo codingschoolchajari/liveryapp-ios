@@ -19,9 +19,14 @@ struct ChatRepartidorTab: View {
         let estadoPedido = EstadoPedido.desdeString(pedidoSeleccionado?.estado?.nombre ?? "")
         let tipoEntrega = TipoEntrega.desdeString(pedidoSeleccionado?.tipoEntrega ?? "")
         let emailUsuario = perfilUsuarioState.usuario?.email ?? ""
+        let repartidoresPropiosRegistrados = pedidosViewModel.comercioSeleccionado?.repartidoresPropiosRegistrados ?? false
+
+        // Se oculta el chat para Retiro en Comercio y para Envío Propio sin repartidores cargados
+        let esRetiroOPropioSinRegistrar = tipoEntrega == .retiroEnComercio ||
+            (tipoEntrega == .envioPropio && !repartidoresPropiosRegistrados)
         
         VStack {
-            if tipoEntrega == .retiroEnComercio || tipoEntrega == .envioPropio {
+            if esRetiroOPropioSinRegistrar {
                 Text("Esta funcionalidad no está disponible para Retiro en Comercio o Envío Propio")
                     .font(.custom("Barlow", size: 14))
                     .bold()

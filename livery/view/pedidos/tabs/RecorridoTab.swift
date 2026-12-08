@@ -14,9 +14,16 @@ struct RecorridoTab: View {
         let comercio = pedidosViewModel.comercioSeleccionado
         let recorrido = pedidosViewModel.recorridoSeleccionado
         let estado = EstadoPedido.desdeString(pedido?.estado?.nombre ?? "")
+        let tipoEntrega = TipoEntrega.desdeString(pedido?.tipoEntrega ?? "")
+        let repartidoresPropiosRegistrados = comercio?.repartidoresPropiosRegistrados ?? false
+
+        // Se oculta el recorrido para Retiro en Comercio y para Envío Propio sin repartidores cargados
+        let esRetiroOPropioSinRegistrar = tipoEntrega == .retiroEnComercio ||
+            (tipoEntrega == .envioPropio && !repartidoresPropiosRegistrados)
         
         // Lógica de validación
-        let habilitado = (estado == .enCamino || estado == .entregado) &&
+        let habilitado = !esRetiroOPropioSinRegistrar &&
+                         (estado == .enCamino || estado == .entregado) &&
                          pedido != nil && comercio != nil && recorrido != nil
         
         VStack {

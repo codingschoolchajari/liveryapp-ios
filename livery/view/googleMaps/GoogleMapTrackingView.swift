@@ -16,7 +16,7 @@ struct GoogleMapTrackingView: UIViewRepresentable {
     func makeUIView(context: Context) -> GMSMapView {
         // 1. Crear las opciones con la cámara inicial
         let options = GMSMapViewOptions()
-        options.camera = GMSCameraPosition.camera(withTarget: coordComercio, zoom: 15)
+        options.camera = GMSCameraPosition.camera(withTarget: coordComercio, zoom: 13)
         options.frame = .zero // El frame se ajustará automáticamente por el layout de SwiftUI
         
         // 2. Inicializar el mapa con las opciones
@@ -76,7 +76,7 @@ struct GoogleMapTrackingView: UIViewRepresentable {
                 markerRepartidor.map = mapView
                 
                 // Mover cámara cuando cambia el tick (animado)
-                mapView.animate(to: GMSCameraPosition.camera(withTarget: last, zoom: 16))
+                mapView.animate(to: GMSCameraPosition.camera(withTarget: last, zoom: 14))
             }
         }
     }

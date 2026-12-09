@@ -16,7 +16,7 @@ struct GoogleMapTrackingView: UIViewRepresentable {
     func makeUIView(context: Context) -> GMSMapView {
         // 1. Crear las opciones con la cámara inicial
         let options = GMSMapViewOptions()
-        options.camera = GMSCameraPosition.camera(withTarget: coordComercio, zoom: 13)
+        options.camera = GMSCameraPosition.camera(withTarget: coordComercio, zoom: 15)
         options.frame = .zero // El frame se ajustará automáticamente por el layout de SwiftUI
         
         // 2. Inicializar el mapa con las opciones
@@ -41,7 +41,7 @@ struct GoogleMapTrackingView: UIViewRepresentable {
         let markerComercio = GMSMarker(position: coordComercio)
         if let iconoBase = UIImage(named: "icono_ubicacion_comercio") {
             markerComercio.icon = iconoBase
-                .resized(to: CGSize(width: 64, height: 64))
+                .resized(to: CGSize(width: 44.8, height: 44.8))
                 .withTintColor(UIColor(EstadosPedidos.enCamino.color))
         }
         markerComercio.map = mapView
@@ -50,7 +50,7 @@ struct GoogleMapTrackingView: UIViewRepresentable {
         let markerCliente = GMSMarker(position: coordCliente)
         if let iconoBase = UIImage(named: "icono_ubicacion_cliente") {
             markerCliente.icon = iconoBase
-                .resized(to: CGSize(width: 64, height: 64))
+                .resized(to: CGSize(width: 44.8, height: 44.8))
                 .withTintColor(UIColor(EstadosPedidos.enCamino.color))
         }
         markerCliente.map = mapView
@@ -70,13 +70,13 @@ struct GoogleMapTrackingView: UIViewRepresentable {
                 let markerRepartidor = GMSMarker(position: last)
                 if let iconoBase = UIImage(named: "icono_ubicacion_repartidor") {
                     markerRepartidor.icon = iconoBase
-                        .resized(to: CGSize(width: 64, height: 64))
+                        .resized(to: CGSize(width: 44.8, height: 44.8))
                         .withTintColor(UIColor(Color.negro))
                 }
                 markerRepartidor.map = mapView
                 
                 // Mover cámara cuando cambia el tick (animado)
-                mapView.animate(to: GMSCameraPosition.camera(withTarget: last, zoom: 14))
+                mapView.animate(to: GMSCameraPosition.camera(withTarget: last, zoom: 16))
             }
         }
     }

@@ -198,7 +198,16 @@ class CarritoViewModel: ObservableObject {
     
     private func sincronizarModalidadesDesdeComercio() {
         let modalidades = comercio?.modalidadesPago ?? []
-        modalidadesPagoDisponibles = modalidades.isEmpty ? ["TRANSFERENCIA", "EFECTIVO"] : modalidades
+        let base = modalidades.isEmpty ? ["TRANSFERENCIA", "EFECTIVO"] : modalidades
+        let soloTransferenciaRetiro =
+            tipoEntregaSeleccionada == .retiroEnComercio &&
+            (comercio?.retiroEnComercioSoloConTransferencia ?? false)
+        if soloTransferenciaRetiro {
+            let filtradas = base.filter { $0 != "EFECTIVO" }
+            modalidadesPagoDisponibles = filtradas.isEmpty ? ["TRANSFERENCIA"] : filtradas
+        } else {
+            modalidadesPagoDisponibles = base
+        }
     }
 
     func revalidarModalidadesPago(perfilUsuarioState: PerfilUsuarioState) async {
@@ -211,7 +220,8 @@ class CarritoViewModel: ObservableObject {
             let response: ModalidadesPagoResponse = try await comerciosService.modalidadesPago(
                 token: accessToken,
                 dispositivoID: dispositivoID,
-                idInterno: comercioActual.idInterno
+                idInterno: comercioActual.idInterno,
+                tipoEntrega: tipoEntregaSeleccionada.rawValue
             )
 
             if !response.modalidadesPago.isEmpty {
@@ -481,6 +491,7 @@ class CarritoViewModel: ObservableObject {
     ) {
         
         self.tipoEntregaSeleccionada = tipoEntrega
+        sincronizarModalidadesDesdeComercio()
         refrescarCostoEnvio(
             perfilUsuarioState: perfilUsuarioState,
             usuarioDireccion: usuarioDireccion

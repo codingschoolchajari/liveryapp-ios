@@ -251,10 +251,15 @@ class ComerciosService {
     func modalidadesPago(
         token: String,
         dispositivoID: String,
-        idInterno: String
+        idInterno: String,
+        tipoEntrega: String
     ) async throws -> ModalidadesPagoResponse {
         
-        guard let url = URL(string: "\(comerciosURL)/modalidadesPago/\(idInterno)") else {
+        guard var components = URLComponents(string: "\(comerciosURL)/modalidadesPago/\(idInterno)") else {
+            throw URLError(.badURL)
+        }
+        components.queryItems = [URLQueryItem(name: "tipoEntrega", value: tipoEntrega)]
+        guard let url = components.url else {
             throw URLError(.badURL)
         }
 

@@ -86,6 +86,7 @@ struct Comercio: Codable, Identifiable {
     var cantidadOpiniones: Int = 0
     var limitePagoEfectivo: Double? = nil
     var modalidadesPago: [String] = []
+    var retiroEnComercioSoloConTransferencia: Bool = false
     var aviso: ComercioAviso = ComercioAviso()
     var direccion: ComercioDireccion = ComercioDireccion()
     var envios: ComercioEnvios = ComercioEnvios()

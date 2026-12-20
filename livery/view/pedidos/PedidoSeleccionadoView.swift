@@ -121,6 +121,7 @@ struct BottomSheetPedidoDescripcion: View {
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
                 pedidosViewModel.actualizarEstadoPedidoSeleccionado()
+                pedidosViewModel.refrescarRecorridoSiTabActivo()
             }
         }
     }

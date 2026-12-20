@@ -45,6 +45,19 @@ struct RecorridoTab: View {
                         .stroke(Color.verdePrincipal, lineWidth: 2)
                 )
                 .padding(4)
+            } else if estado == .enCamino, pedido?.idRepartidor != nil {
+                VStack(spacing: 12) {
+                    ProgressView()
+                        .progressViewStyle(CircularProgressViewStyle(tint: Color.verdePrincipal))
+                    Text("Cargando recorrido...")
+                        .font(.custom("Barlow", size: 14))
+                        .bold()
+                        .foregroundColor(.negro)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(.top, 24)
+                .padding(.horizontal, 16)
+                Spacer()
             } else {
                 Text("Esta sección se habilitará cuando un repartidor haya sido asignado y el pedido se encuentre en camino.")
                     .font(.custom("Barlow", size: 14))

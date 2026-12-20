@@ -315,11 +315,6 @@ class PedidosViewModel: ObservableObject {
     
     private func iniciarPollingRecorrido() {
         Task {
-            await TokenRepository.repository.validarToken(perfilUsuarioState: perfilUsuarioState)
-            let accessToken = TokenRepository.repository.accessToken ?? ""
-            
-            let dispositivoID = UserDefaults.standard.string(forKey: ConfiguracionesUtil.ID_DISPOSITIVO_KEY) ?? ""
-            
             while true {
                 // Obtenemos intervalo de configuración
                 guard let config = perfilUsuarioState.configuracion else {
@@ -335,11 +330,17 @@ class PedidosViewModel: ObservableObject {
                    let pedido = pedidoSeleccionado,
                    EstadoPedido.enCamino == EstadoPedido.desdeString(pedido.estado?.nombre ?? "") {
                     
-                    self.recorridoSeleccionado = try await recorridosService.buscar(
+                    await TokenRepository.repository.validarToken(perfilUsuarioState: perfilUsuarioState)
+                    let accessToken = TokenRepository.repository.accessToken ?? ""
+                    let dispositivoID = UserDefaults.standard.string(forKey: ConfiguracionesUtil.ID_DISPOSITIVO_KEY) ?? ""
+                    
+                    if let nuevoRecorrido = try? await recorridosService.buscar(
                         token: accessToken,
                         dispositivoID: dispositivoID,
                         idPedido: pedido.idInterno
-                    )
+                    ) {
+                        self.recorridoSeleccionado = nuevoRecorrido
+                    }
                     forceRefreshRecorrido()
                 }
             }
@@ -352,6 +353,32 @@ class PedidosViewModel: ObservableObject {
     
     func setRecorridoTabActive(active: Bool) {
         self.isRecorridoTabActive = active
+        if active {
+            refrescarRecorrido()
+        }
+    }
+    
+    func refrescarRecorridoSiTabActivo() {
+        guard isRecorridoTabActive else { return }
+        refrescarRecorrido()
+    }
+    
+    private func refrescarRecorrido() {
+        guard let pedido = pedidoSeleccionado else { return }
+        Task {
+            await TokenRepository.repository.validarToken(perfilUsuarioState: perfilUsuarioState)
+            let accessToken = TokenRepository.repository.accessToken ?? ""
+            let dispositivoID = UserDefaults.standard.string(forKey: ConfiguracionesUtil.ID_DISPOSITIVO_KEY) ?? ""
+            
+            if let nuevoRecorrido = try? await recorridosService.buscar(
+                token: accessToken,
+                dispositivoID: dispositivoID,
+                idPedido: pedido.idInterno
+            ) {
+                self.recorridoSeleccionado = nuevoRecorrido
+            }
+            forceRefreshRecorrido()
+        }
     }
     
     func onMostrarBottomSheetChange(mostrar: Bool) {
